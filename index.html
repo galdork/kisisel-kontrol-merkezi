@@ -69,6 +69,20 @@
     .nav-item.active{color:#a9ceff;background:#1c3150}
     .nav-item:focus-visible,.quick:focus-visible,.icon-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     .notice{font-size:11px;color:#8193ab;text-align:center;margin:15px 0 0}
+
+    .auth-screen{position:fixed;z-index:50;inset:0;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at top,#1b3150 0%,#0b1220 62%);}
+    .auth-screen[hidden]{display:none}
+    .auth-card{width:100%;max-width:390px;padding:27px 22px 22px;border:1px solid #30445f;border-radius:24px;background:#121d2e;box-shadow:0 24px 70px #0008;text-align:center}
+    .auth-mark{width:58px;height:58px;margin:0 auto 18px;border-radius:18px;background:#203a5d;color:#a9ceff;display:grid;place-items:center}
+    .auth-mark svg{width:28px;height:28px}
+    .auth-card h1{font-size:25px;margin:8px 0}
+    .auth-card p{font-size:13px;color:var(--muted);margin:0 0 22px}
+    .pin-label{display:block;text-align:left;font-size:12px;color:#c8d5e6;margin:13px 0 7px}
+    .pin-input{width:100%;height:54px;border:1px solid #3a506d;border-radius:13px;background:#0c1727;color:#fff;text-align:center;font-size:23px;letter-spacing:10px;padding:0 12px;outline:none}
+    .pin-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px #6ea8fe22}
+    .auth-submit{width:100%;height:50px;margin-top:18px;border:0;border-radius:13px;background:#3979d8;color:#fff;font-weight:700}
+    .auth-message{min-height:20px;margin-top:12px;font-size:12px;color:#ffb4a9}
+    .auth-foot{font-size:10px;line-height:1.5;color:#8193ab;margin-top:12px}
     @media(min-width:560px){
       .app{padding-left:22px;padding-right:22px}
       .summary-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -93,8 +107,8 @@
         </div>
         <div><div class="brand-name">Kişisel Kontrol Merkezi</div><div class="brand-sub">Tüm kayıtların tek yerde</div></div>
       </div>
-      <button class="icon-btn" aria-label="Bildirimler" title="Bildirimler">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
+      <button class="icon-btn" id="lockButton" aria-label="Uygulamayı kilitle" title="Uygulamayı kilitle">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
       </button>
     </header>
 
@@ -139,6 +153,23 @@
     </div>
   </nav>
 
+  <section id="authScreen" class="auth-screen" hidden aria-live="polite">
+    <div class="auth-card">
+      <div class="auth-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
+      <div class="eyebrow">KİŞİSEL KONTROL MERKEZİ</div>
+      <h1 id="authTitle">Güvenli giriş</h1>
+      <p id="authDescription">Devam etmek için 6 haneli PIN kodunu gir.</p>
+      <form id="authForm" autocomplete="off">
+        <label class="pin-label" for="pinInput">6 haneli PIN</label>
+        <input id="pinInput" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" minlength="6" autocomplete="new-password" placeholder="••••••" required>
+        <div id="confirmWrap" hidden><label class="pin-label" for="confirmPin">PIN kodunu tekrar gir</label><input id="confirmPin" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" minlength="6" autocomplete="new-password" placeholder="••••••"></div>
+        <button class="auth-submit" id="authSubmit" type="submit">Kilidi aç</button>
+      </form>
+      <div id="authMessage" class="auth-message" role="alert"></div>
+      <div class="auth-foot">PIN kodun cihazında doğrulanır. PIN kodu uygulama dosyalarına veya GitHub deposuna gönderilmez.</div>
+    </div>
+  </section>
+
   <script>
     const tabInfo = {
       home: null,
@@ -166,10 +197,79 @@
       }
     }
     const homeMarkup = content.innerHTML;
-    document.querySelectorAll("[data-tab]").forEach(el=>el.addEventListener("click",()=>showTab(el.dataset.tab)));
+    document.querySelectorAll("[data-tab]").forEach(el=>el.addEventListener("click",()=>{if(unlocked) showTab(el.dataset.tab)}));
     if(location.hash && tabInfo[location.hash.slice(1)]) showTab(location.hash.slice(1));
+
+    // PIN tabanlı yerel şifreleme: PIN hiçbir zaman düz metin olarak saklanmaz.
+    const AUTH_KEY = "kkm_auth_v2";
+    const authScreen = document.getElementById("authScreen");
+    const authForm = document.getElementById("authForm");
+    const pinInput = document.getElementById("pinInput");
+    const confirmPin = document.getElementById("confirmPin");
+    const confirmWrap = document.getElementById("confirmWrap");
+    const authTitle = document.getElementById("authTitle");
+    const authDescription = document.getElementById("authDescription");
+    const authSubmit = document.getElementById("authSubmit");
+    const authMessage = document.getElementById("authMessage");
+    let unlocked = false, sessionKey = null, idleTimer = null;
+    const encoder = new TextEncoder(), decoder = new TextDecoder();
+    const toB64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+    const fromB64 = value => Uint8Array.from(atob(value), c=>c.charCodeAt(0));
+    async function deriveKey(pin,salt){
+      const material = await crypto.subtle.importKey("raw",encoder.encode(pin),"PBKDF2",false,["deriveKey"]);
+      return crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:250000,hash:"SHA-256"},material,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+    }
+    function getAuth(){try{return JSON.parse(localStorage.getItem(AUTH_KEY)||"null")}catch{return null}}
+    async function setupPin(pin){
+      const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+      const key=await deriveKey(pin,salt);
+      const proof=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,encoder.encode("KISISEL-KONTROL-MERKEZI-ONAY-v2"));
+      localStorage.setItem(AUTH_KEY,JSON.stringify({salt:toB64(salt),iv:toB64(iv),proof:toB64(proof),version:2}));
+      sessionKey=key; unlockApp();
+    }
+    async function verifyPin(pin){
+      const data=getAuth(); if(!data) return false;
+      try{
+        const key=await deriveKey(pin,fromB64(data.salt));
+        const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:fromB64(data.iv)},key,fromB64(data.proof));
+        if(decoder.decode(plain)!=="KISISEL-KONTROL-MERKEZI-ONAY-v2") return false;
+        sessionKey=key; return true;
+      }catch{return false}
+    }
+    function showAuth(setup=false){
+      unlocked=false; clearTimeout(idleTimer); content.style.visibility="hidden"; document.querySelector(".topbar").style.visibility="hidden"; document.querySelector(".bottom-nav").style.visibility="hidden";
+      authScreen.hidden=false; authTitle.textContent=setup?"PIN kodunu oluştur":"Güvenli giriş";
+      authDescription.textContent=setup?"Uygulaman için 6 haneli bir PIN belirle.":"Devam etmek için 6 haneli PIN kodunu gir.";
+      confirmWrap.hidden=!setup; authSubmit.textContent=setup?"PIN oluştur ve devam et":"Kilidi aç";
+      pinInput.value=""; confirmPin.value=""; authMessage.textContent=""; pinInput.focus();
+    }
+    function unlockApp(){
+      unlocked=true; authScreen.hidden=true; content.style.visibility=""; document.querySelector(".topbar").style.visibility=""; document.querySelector(".bottom-nav").style.visibility="";
+      authMessage.textContent=""; pinInput.value=""; confirmPin.value=""; resetIdleTimer();
+    }
+    function lockApp(){if(!unlocked)return; sessionKey=null; showAuth(false);}
+    function resetIdleTimer(){if(!unlocked)return;clearTimeout(idleTimer);idleTimer=setTimeout(lockApp,2*60*1000);}
+    authForm.addEventListener("submit",async e=>{
+      e.preventDefault();
+      const pin=pinInput.value;
+      if(!/^\d{6}$/.test(pin)){authMessage.textContent="PIN tam olarak 6 rakamdan oluşmalı.";return;}
+      authSubmit.disabled=true;authSubmit.textContent="Kontrol ediliyor…";
+      try{
+        if(!getAuth()){
+          if(confirmPin.value!==pin){authMessage.textContent="PIN kodları eşleşmiyor.";return;}
+          await setupPin(pin);
+        }else if(await verifyPin(pin)){unlockApp();}
+        else{authMessage.textContent="PIN hatalı. Tekrar dene.";pinInput.value="";pinInput.focus();}
+      }catch(err){authMessage.textContent="Güvenli şifreleme başlatılamadı. Sayfayı yenileyip tekrar dene.";}
+      finally{authSubmit.disabled=false;authSubmit.textContent=getAuth()?"Kilidi aç":"PIN oluştur ve devam et";}
+    });
+    document.getElementById("lockButton").addEventListener("click",lockApp);
+    ["click","touchstart","keydown","scroll"].forEach(evt=>document.addEventListener(evt,resetIdleTimer,{passive:true}));
+    document.addEventListener("visibilitychange",()=>{if(document.hidden)lockApp();});
+    if(!window.crypto?.subtle){authTitle.textContent="Güvenli bağlantı gerekli";authDescription.textContent="PIN güvenliği için uygulamayı HTTPS üzerinden açmalısın.";authForm.hidden=true;}
+    else showAuth(!getAuth());
     if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js").catch(()=>{});
-    // iOS Safari'de çift dokunma kaynaklı sayfa büyütmesini önler; form alanları eklendiğinde yazı boyutu en az 16px tutulacaktır.
+    // iOS Safari'de çift dokunma kaynaklı sayfa büyütmesini önler.
     document.addEventListener("dblclick",e=>e.preventDefault(),{passive:false});
   </script>
 </body>
