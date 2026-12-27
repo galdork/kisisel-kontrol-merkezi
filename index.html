@@ -69,6 +69,21 @@
     .nav-item.active{color:#a9ceff;background:#1c3150}
     .nav-item:focus-visible,.quick:focus-visible,.icon-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     .notice{font-size:11px;color:#8193ab;text-align:center;margin:15px 0 0}
+    .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+    .field{display:flex;flex-direction:column;gap:6px;min-width:0}
+    .field.full{grid-column:1/-1}
+    .field label{font-size:12px;color:#c8d5e6}
+    .field input,.field select,.field textarea{width:100%;min-width:0;min-height:46px;border:1px solid #3a506d;border-radius:12px;background:#0c1727;color:#fff;padding:10px 12px;font:inherit;font-size:16px}
+    .field textarea{min-height:76px;resize:vertical}
+    .primary-btn{width:100%;min-height:48px;border:0;border-radius:13px;background:#3979d8;color:#fff;font-weight:700;margin-top:12px}
+    .record-list{display:grid;gap:9px;margin-top:14px}
+    .record{border:1px solid var(--line);background:#152236;border-radius:14px;padding:13px;display:flex;justify-content:space-between;gap:10px;align-items:center}
+    .record-title{font-size:13px;font-weight:700;overflow-wrap:anywhere}
+    .record-meta{font-size:11px;color:var(--muted);margin-top:3px}
+    .record-amount{font-size:14px;font-weight:750;white-space:nowrap}
+    .positive{color:#7dd9ad}.negative{color:#ffab9e}
+    .empty-state{font-size:13px;color:var(--muted);padding:12px 0}
+    .security-note{font-size:11px;color:#9aabc1;line-height:1.5;margin-top:12px}
 
     .auth-screen{position:fixed;z-index:50;inset:0;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at top,#1b3150 0%,#0b1220 62%);}
     .auth-screen[hidden]{display:none}
@@ -173,7 +188,7 @@
   <script>
     const tabInfo = {
       home: null,
-      finance: {title:"Finans", desc:"Borç, alacak, gelir, gider, taksit ve ödeme kayıtların bu bölümde yer alacak.", items:["Borç ve alacak takibi","Gelir ve gider kayıtları","Taksit ve ödeme geçmişi","Hesaplar ve bakiye özeti"]},
+      finance: {title:"Finans", desc:"Finans kayıtların bu cihazda şifrelenerek saklanır."},
       calendar: {title:"Takvim", desc:"Vardiya, izin, doğum günü ve hatırlatmalarını tek takvimde takip edeceğiz.", items:["24/48 vardiya takvimi","Yıllık izin takibi","Doğum günleri","Hatırlatmalar ve etkinlikler"]},
       people: {title:"Kişiler", desc:"Kişi bilgilerini ve ilgili kayıtların geçmişini düzenli şekilde tutacağız.", items:["Kişi kartları","Kişi bazlı borç ve alacak geçmişi","İletişim bilgileri","Kişiye bağlı notlar"]},
       more: {title:"Diğer", desc:"Uygulamanın diğer kayıt, raporlama ve güvenlik araçları burada toplanacak.", items:["Notlar ve görevler","Belge arşivi","Mesleki takip","Raporlar ve istatistikler","Yedekleme ve güvenlik","Uygulama ayarları"]}
@@ -190,15 +205,18 @@
       if(tab==="home"){
         location.hash="";
         content.innerHTML = homeMarkup;
+      }else if(tab==="finance"){
+        location.hash=tab;
+        renderFinance();
       }else{
         const info=tabInfo[tab];
         location.hash=tab;
-        content.innerHTML=`<div class="welcome"><div class="eyebrow">KİŞİSEL KONTROL MERKEZİ</div><h1>${info.title}</h1><div class="subline">${info.desc}</div></div><div class="page-panel"><h2>${info.title} modülü</h2><p>Bu bölümün işlevlerini sonraki geliştirme aşamasında ekleyeceğiz. Şimdilik tasarım ve menü yapısı hazır.</p><div class="placeholder-list">${info.items.map(item=>`<div class="placeholder-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg><span>${item}</span></div>`).join("")}</div></div>`;
+        content.innerHTML=`<div class="welcome"><div class="eyebrow">KİŞİSEL KONTROL MERKEZİ</div><h1>${info.title}</h1><div class="subline">${info.desc}</div></div><div class="page-panel"><h2>${info.title} modülü</h2><p>Bu bölümün işlevlerini sonraki geliştirme aşamasında ekleyeceğiz. Şimdilik tasarım ve menü yapısı hazır.</p><div class="placeholder-list">${(info.items||[]).map(item=>`<div class="placeholder-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg><span>${item}</span></div>`).join("")}</div></div>`;
       }
     }
     const homeMarkup = content.innerHTML;
     document.querySelectorAll("[data-tab]").forEach(el=>el.addEventListener("click",()=>{if(unlocked) showTab(el.dataset.tab)}));
-    if(location.hash && tabInfo[location.hash.slice(1)]) showTab(location.hash.slice(1));
+    if(location.hash && tabInfo[location.hash.slice(1)] && location.hash !== "#finance") showTab(location.hash.slice(1));
 
     // PIN tabanlı yerel şifreleme: PIN hiçbir zaman düz metin olarak saklanmaz.
     const AUTH_KEY = "kkm_auth_v2";
@@ -213,6 +231,49 @@
     const authMessage = document.getElementById("authMessage");
     let unlocked = false, sessionKey = null, idleTimer = null;
     const encoder = new TextEncoder(), decoder = new TextDecoder();
+    const VAULT_KEY = "kkm_encrypted_vault_v1";
+    async function loadVault(){
+      if(!sessionKey) throw new Error("Kilitli oturum");
+      const raw=localStorage.getItem(VAULT_KEY);
+      if(!raw) return {finance:[]};
+      const packet=JSON.parse(raw);
+      const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:fromB64(packet.iv)},sessionKey,fromB64(packet.cipher));
+      const data=JSON.parse(decoder.decode(plain));
+      return {finance:Array.isArray(data.finance)?data.finance:[]};
+    }
+    async function saveVault(data){
+      if(!sessionKey) throw new Error("Kilitli oturum");
+      const iv=crypto.getRandomValues(new Uint8Array(12));
+      const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},sessionKey,encoder.encode(JSON.stringify(data)));
+      localStorage.setItem(VAULT_KEY,JSON.stringify({version:1,iv:toB64(iv),cipher:toB64(cipher)}));
+    }
+    const money = value => new Intl.NumberFormat("tr-TR",{style:"currency",currency:"TRY",maximumFractionDigits:2}).format(Number(value)||0);
+    const safeText = value => String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+    async function renderFinance(){
+      const data=await loadVault();
+      const total=data.finance.reduce((sum,item)=>sum+(item.kind==="income"?item.amount:item.kind==="expense"?-item.amount:0),0);
+      const rows=data.finance.slice().sort((a,b)=>b.createdAt-a.createdAt).map(item=>`<article class="record"><div><div class="record-title">${safeText(item.title)}</div><div class="record-meta">${safeText(item.date)} · ${{income:"Gelir",expense:"Gider",debt:"Borç",receivable:"Alacak"}[item.kind]||"Kayıt"}</div></div><div class="record-amount ${item.kind==="income"||item.kind==="receivable"?"positive":"negative"}">${item.kind==="income"||item.kind==="receivable"?"+":"−"}${money(item.amount)}</div></article>`).join("");
+      content.innerHTML=`<div class="welcome"><div class="eyebrow">KİŞİSEL KONTROL MERKEZİ</div><h1>Finans</h1><div class="subline">Kayıtlar cihazında şifreli olarak saklanır.</div></div>
+      <div class="page-panel"><div class="section-head" style="margin:0 0 8px"><h2>Gelir - gider dengesi</h2><span>Toplam ${money(total)}</span></div><p>İlk aşamada temel finans kayıtlarını ekleyebilir ve listeleyebilirsin.</p>
+      <form id="financeForm" class="form-grid"><div class="field full"><label for="financeTitle">Kayıt açıklaması</label><input id="financeTitle" maxlength="80" placeholder="Örn. Maaş, fatura, verilen borç" required></div>
+      <div class="field"><label for="financeKind">Kayıt türü</label><select id="financeKind"><option value="income">Gelir</option><option value="expense">Gider</option><option value="debt">Borç</option><option value="receivable">Alacak</option></select></div>
+      <div class="field"><label for="financeAmount">Tutar (₺)</label><input id="financeAmount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0,00" required></div>
+      <div class="field full"><label for="financeDate">Tarih</label><input id="financeDate" type="date" value="${new Date().toISOString().slice(0,10)}" required></div>
+      <div class="field full"><button class="primary-btn" type="submit">Kaydı şifreli olarak ekle</button></div></form>
+      <div class="security-note">Şifreleme: AES-GCM 256 bit. Kayıtlar GitHub'a gönderilmez; bu cihazın tarayıcı depolamasında şifreli tutulur. Uygulama verilerini silmek kayıtları kaybettirebilir.</div></div>
+      <div class="section-head"><h2>Finans kayıtları</h2><span>${data.finance.length} kayıt</span></div><div class="record-list">${rows||'<div class="empty-state">Henüz finans kaydı eklemedin.</div>'}</div>`;
+      document.getElementById("financeForm").addEventListener("submit",async event=>{
+        event.preventDefault();
+        const title=document.getElementById("financeTitle").value.trim();
+        const amount=Number(document.getElementById("financeAmount").value);
+        const kind=document.getElementById("financeKind").value;
+        const date=document.getElementById("financeDate").value;
+        if(!title||!Number.isFinite(amount)||amount<=0||!date)return;
+        const fresh=await loadVault();
+        fresh.finance.push({id:crypto.randomUUID(),title,amount,kind,date,createdAt:Date.now()});
+        await saveVault(fresh); await renderFinance();
+      });
+    }
     const toB64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)));
     const fromB64 = value => Uint8Array.from(atob(value), c=>c.charCodeAt(0));
     async function deriveKey(pin,salt){
@@ -246,6 +307,7 @@
     function unlockApp(){
       unlocked=true; authScreen.hidden=true; content.style.visibility=""; document.querySelector(".topbar").style.visibility=""; document.querySelector(".bottom-nav").style.visibility="";
       authMessage.textContent=""; pinInput.value=""; confirmPin.value=""; resetIdleTimer();
+      if(location.hash==="#finance") renderFinance().catch(()=>{content.innerHTML="<div class=\"page-panel\"><p>Şifreli kayıtlar açılamadı.</p></div>";});
     }
     function lockApp(){if(!unlocked)return; sessionKey=null; showAuth(false);}
     function resetIdleTimer(){if(!unlocked)return;clearTimeout(idleTimer);idleTimer=setTimeout(lockApp,2*60*1000);}

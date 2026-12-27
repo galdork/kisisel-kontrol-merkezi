@@ -19,3 +19,12 @@ Sayfa ölçeklendirme başlangıçta 1 olarak ayarlanmıştır. Çift dokunma ka
 - Kilit düğmesi ve 2 dakikalık hareketsizlik zaman aşımı bulunur; uygulama arka plana alındığında kilitlenir.
 - Bu sürüm güvenli giriş temelini kurar. Finans, takvim, kişi ve diğer kayıt modülleri henüz eklenmedi. Gerçek kayıtlar eklendiğinde aynı anahtarla şifreli saklama uygulanmalıdır.
 - PIN unutulursa şu an uygulama içinden sıfırlama/hesap kurtarma yoktur. Tarayıcı verilerini silmek PIN ayarını ve ileride kaydedilecek yerel verileri silebilir.
+
+
+## v3 – Şifreli kayıt altyapısı ve ilk finans ekranı
+- Kayıt verileri AES-GCM 256 bit ile şifrelenerek cihazın localStorage alanında tutulur.
+- Şifreleme anahtarı, PIN doğrulamasında türetilen oturum anahtarıdır; kilitlenince bellekten bırakılır.
+- Finans ekranında gelir, gider, borç ve alacak türünde temel kayıt ekleme/listeleme bulunur.
+- Kayıtlar GitHub'a veya bir sunucuya gönderilmez. Tarayıcı/site verileri silinirse kayıtlar kaybolabilir.
+- 6 haneli PIN sınırlı entropiye sahiptir; bu sürüm yüksek riskli/saldırgan erişimine karşı profesyonel kasa çözümü olarak değerlendirilmemelidir. PIN unutulursa mevcut şifreli kayıtları kurtarma yöntemi henüz yoktur.
+- Gerçek iPhone üzerinde test edilmeden tam uyum garantisi verilmez. Önce örnek kayıtla deneme yapılmalıdır.

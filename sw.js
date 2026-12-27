@@ -1,4 +1,4 @@
-const CACHE_NAME = "kisisel-kontrol-merkezi-v2";
+const CACHE_NAME = "kisisel-kontrol-merkezi-v3";
 const CORE_FILES = ["./", "./index.html"];
 
 self.addEventListener("install", event => {
